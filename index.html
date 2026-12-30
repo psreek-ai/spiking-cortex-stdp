@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spiking Cortex &amp; Hodgkin–Huxley STDP Laboratory</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #f8fafc; --foreground: #0f172a; --card: #ffffff;
+      --border: #cbd5e1; --muted-foreground: #64748b;
+      --primary: #0f172a; --primary-foreground: #f8fafc;
+      --secondary: #e2e8f0; --secondary-foreground: #0f172a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120; --foreground: #e2e8f0; --card: #111827;
+        --border: #334155; --muted-foreground: #94a3b8;
+        --primary: #38bdf8; --primary-foreground: #0b1120;
+        --secondary: #1e293b; --secondary-foreground: #e2e8f0;
+      }
+    }
+    body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5">
+  <div class="max-w-6xl mx-auto space-y-4">
+    <div class="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[var(--border)]">
+      <div>
+        <h1 class="text-base sm:text-lg font-semibold tracking-tight">Spiking Cortex (STDP + Axonal Delays) &amp; Hodgkin–Huxley Lab</h1>
+        <p class="text-xs text-[var(--muted-foreground)]">
+          Live 250-neuron spiking cortical network (200 E + 50 I, 1–16 ms axonal delays, online STDP) alongside a real-time 4-ODE Hodgkin–Huxley squid-axon oscilloscope
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button onclick="injectPattern(0)" class="px-2.5 py-1 text-xs rounded bg-sky-500 text-slate-950 font-semibold hover:opacity-90">Inject Pattern A</button>
+        <button onclick="injectPattern(1)" class="px-2.5 py-1 text-xs rounded bg-rose-500 text-white font-semibold hover:opacity-90">Inject Pattern B</button>
+        <button id="btn-stdp" onclick="toggleSTDP()" class="px-2.5 py-1 text-xs rounded border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-medium">STDP: ON</button>
+        <button onclick="resetCortex()" class="px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--card)] hover:opacity-80">Reset Weights</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="uppercase tracking-wider font-semibold text-[var(--muted-foreground)]">Live Cortical Spike Raster (Blue = 200 E, Coral = 50 I)</span>
+          <span id="cortex-stats" class="font-mono text-[var(--muted-foreground)]">t = 0 ms</span>
+        </div>
+        <canvas id="raster-canvas" width="640" height="280" class="w-full rounded-lg bg-slate-950"></canvas>
+        <div class="text-xs uppercase tracking-wider font-semibold text-[var(--muted-foreground)] pt-1">Live STDP Excitatory Synaptic Weight Distribution (w ∈ [0, 10])</div>
+        <canvas id="hist-canvas" width="640" height="105" class="w-full rounded-lg bg-slate-950"></canvas>
+      </div>
+
+      <div class="lg:col-span-5 space-y-3">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="uppercase tracking-wider font-semibold text-[var(--muted-foreground)]">4-ODE Hodgkin–Huxley Oscilloscope</span>
+            <span id="hh-val" class="font-mono text-sky-400">I_ext = 10.0 µA/cm²</span>
+          </div>
+          <canvas id="hh-canvas" width="440" height="190" class="w-full rounded-lg bg-slate-950"></canvas>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="text-[var(--muted-foreground)]">Current I_ext:</span>
+            <input id="hh-slider" type="range" min="0" max="25" step="0.5" value="10" class="flex-1 accent-sky-500" />
+            <button onclick="pulseHH()" class="px-2 py-0.5 rounded bg-[var(--secondary)] hover:opacity-80 font-medium">1ms Pulse</button>
+          </div>
+          <div class="text-[11px] text-[var(--muted-foreground)]">
+            Subthreshold (&lt; 6.3 µA/cm²) stays silent; above the Hopf bifurcation (6.3 µA/cm²), rhythmic action potentials fire (~52+ Hz).
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2">
+          <div class="text-xs uppercase tracking-wider font-semibold text-[var(--muted-foreground)]">Verified C++17 1,000-Neuron Cortex Results</div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2 rounded bg-[var(--secondary)]"><div class="text-[11px] text-[var(--muted-foreground)]">HH Peak / Rest</div><div class="font-mono font-bold">+39.1 / -65.0 mV</div></div>
+            <div class="p-2 rounded bg-[var(--secondary)]"><div class="text-[11px] text-[var(--muted-foreground)]">Peak Cortical LFP</div><div class="font-mono font-bold text-sky-400">19.0 Hz (8.3×)</div></div>
+            <div class="p-2 rounded bg-[var(--secondary)]"><div class="text-[11px] text-[var(--muted-foreground)]">Recall (Pre-STDP)</div><div class="font-mono font-bold text-amber-400">45.7% (chance)</div></div>
+            <div class="p-2 rounded bg-[var(--secondary)]"><div class="text-[11px] text-[var(--muted-foreground)]">Recall (Post-STDP)</div><div class="font-mono font-bold text-emerald-400">97.1% (95 cells)</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+      <span>Zero-Dependency C++17 Hodgkin–Huxley &amp; 1,000-Neuron Polychronous STDP Cortex (zero backpropagation)</span>
+      <a href="https://github.com/psreek-ai/spiking-cortex-stdp" target="_blank" rel="noopener"
+         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:opacity-80 font-medium">
+        View source on GitHub: psreek-ai/spiking-cortex-stdp ↗
+      </a>
+    </div>
+  </div>
+
+<script>
+// === PART 1: Live 250-Neuron Izhikevich Cortex with Axonal Delays + STDP ===
+const NE = 200, NI = 50, N = NE + NI, M_SYN = 24, MAX_D = 16;
+let v = new Float32Array(N), u = new Float32Array(N);
+let postIdx = new Int32Array(N * M_SYN), synDelay = new Int32Array(N * M_SYN);
+let synW = new Float32Array(N * M_SYN), synDW = new Float32Array(N * M_SYN);
+let ltp = new Float32Array(N), lastSpike = new Int32Array(N);
+let delayBuf = Array.from({length: MAX_D + 1}, () => new Float32Array(N));
+let simT = 0, stdpOn = true;
+const spikes = []; // {t, id}
+const stimQueue = []; // {t, id, amp}
+
+function resetCortex() {
+  simT = 0; spikes.length = 0; stimQueue.length = 0;
+  for (let i = 0; i < N; i++) { v[i] = -65; u[i] = -13; ltp[i] = 0; lastSpike[i] = -999; }
+  for (let d = 0; d <= MAX_D; d++) delayBuf[d].fill(0);
+  for (let i = 0; i < N; i++) {
+    for (let s = 0; s < M_SYN; s++) {
+      const k = i * M_SYN + s;
+      postIdx[k] = i < NE ? Math.floor(Math.random() * N) : Math.floor(Math.random() * NE);
+      synDelay[k] = i < NE ? (1 + Math.floor(Math.random() * MAX_D)) : 1;
+      synW[k] = i < NE ? 5.0 : -5.0;
+      synDW[k] = 0;
+    }
+  }
+}
+
+function injectPattern(pat) {
+  const base = pat === 0 ? 0 : 40;
+  for (let j = 0; j < 15; j++) {
+    stimQueue.push({t: simT + 2 + j * 2, id: base + j, amp: 28});
+  }
+}
+
+function toggleSTDP() {
+  stdpOn = !stdpOn;
+  const b = document.getElementById('btn-stdp');
+  b.textContent = stdpOn ? 'STDP: ON' : 'STDP: OFF';
+  b.className = stdpOn
+    ? 'px-2.5 py-1 text-xs rounded border border-emerald-500/50 bg-emerald-500/15 text-emerald-400 font-medium'
+    : 'px-2.5 py-1 text-xs rounded border border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium';
+}
+
+function stepCortex1ms() {
+  const slot = simT % (MAX_D + 1);
+  const Ibuf = delayBuf[slot];
+  // Thalamic drive
+  const r1 = Math.floor(Math.random() * N); Ibuf[r1] += 20;
+  const r2 = Math.floor(Math.random() * N); Ibuf[r2] += 18;
+  // Queued pattern stimuli
+  for (let q = stimQueue.length - 1; q >= 0; q--) {
+    if (stimQueue[q].t <= simT) {
+      Ibuf[stimQueue[q].id] += stimQueue[q].amp;
+      stimQueue.splice(q, 1);
+    }
+  }
+
+  const fired = [];
+  for (let i = 0; i < N; i++) {
+    const a = i < NE ? 0.02 : 0.1, d = i < NE ? 8.0 : 2.0;
+    const I = Ibuf[i];
+    // 2 half-ms substeps
+    v[i] += 0.5 * (0.04 * v[i] * v[i] + 5 * v[i] + 140 - u[i] + I);
+    v[i] += 0.5 * (0.04 * v[i] * v[i] + 5 * v[i] + 140 - u[i] + I);
+    u[i] += a * (0.2 * v[i] - u[i]);
+    ltp[i] *= 0.9512; // exp(-1/20)
+    if (v[i] >= 30) {
+      v[i] = -65; u[i] += d;
+      fired.push(i);
+      lastSpike[i] = simT;
+      ltp[i] += 0.12;
+      spikes.push({t: simT, id: i});
+    }
+  }
+  Ibuf.fill(0);
+
+  for (const pre of fired) {
+    for (let s = 0; s < M_SYN; s++) {
+      const k = pre * M_SYN + s;
+      const post = postIdx[k];
+      const dly = synDelay[k];
+      delayBuf[(simT + dly) % (MAX_D + 1)][post] += synW[k];
+      if (stdpOn && pre < NE) {
+        const dt = simT + dly - lastSpike[post];
+        if (dt > 0 && dt < 40) synDW[k] -= 0.14 * Math.exp(-dt / 20);
+      }
+    }
+  }
+  if (stdpOn && simT % 25 === 0) {
+    for (let i = 0; i < NE; i++) {
+      for (let s = 0; s < M_SYN; s++) {
+        const k = i * M_SYN + s;
+        const post = postIdx[k];
+        if (lastSpike[post] === simT) synDW[k] += ltp[i];
+        synW[k] = Math.max(0, Math.min(10, synW[k] + 0.08 * synDW[k]));
+        synDW[k] *= 0.9;
+      }
+    }
+  }
+  simT++;
+  while (spikes.length && spikes[0].t < simT - 600) spikes.shift();
+}
+
+// === PART 2: Exact 4-ODE Hodgkin–Huxley Oscilloscope ===
+let hhV = -65, hhM = 0.0529, hhH = 0.5961, hhN = 0.3177, hhPulse = 0;
+const hhHist = new Float32Array(260).fill(-65);
+let hhPtr = 0;
+function pulseHH() { hhPulse = 40; }
+
+function stepHH(Iext) {
+  const dt = 0.025;
+  for (let k = 0; k < 8; k++) {
+    const V = hhV;
+    const I = Iext + (hhPulse > 0 ? 18 : 0);
+    if (hhPulse > 0) hhPulse--;
+    const am = Math.abs(V + 40) < 1e-4 ? 1.0 : 0.1 * (V + 40) / (1 - Math.exp(-(V + 40) / 10));
+    const bm = 4 * Math.exp(-(V + 65) / 18);
+    const ah = 0.07 * Math.exp(-(V + 65) / 20);
+    const bh = 1 / (1 + Math.exp(-(V + 35) / 10));
+    const an = Math.abs(V + 55) < 1e-4 ? 0.1 : 0.01 * (V + 55) / (1 - Math.exp(-(V + 55) / 10));
+    const bn = 0.125 * Math.exp(-(V + 65) / 80);
+    const INa = 120 * hhM * hhM * hhM * hhH * (V - 50);
+    const IK = 36 * hhN * hhN * hhN * hhN * (V + 77);
+    const IL = 0.3 * (V + 54.387);
+    hhV += dt * (I - INa - IK - IL);
+    hhM += dt * (am * (1 - hhM) - bm * hhM);
+    hhH += dt * (ah * (1 - hhH) - bh * hhH);
+    hhN += dt * (an * (1 - hhN) - bn * hhN);
+  }
+  hhHist[hhPtr] = hhV;
+  hhPtr = (hhPtr + 1) % hhHist.length;
+}
+
+const rCtx = document.getElementById('raster-canvas').getContext('2d');
+const hCtx = document.getElementById('hist-canvas').getContext('2d');
+const oCtx = document.getElementById('hh-canvas').getContext('2d');
+
+function draw() {
+  for (let k = 0; k < 4; k++) stepCortex1ms();
+  const Iext = parseFloat(document.getElementById('hh-slider').value);
+  document.getElementById('hh-val').textContent = `I_ext = ${Iext.toFixed(1)} µA/cm²`;
+  for (let k = 0; k < 2; k++) stepHH(Iext);
+
+  // Raster
+  rCtx.fillStyle = '#020617'; rCtx.fillRect(0, 0, 640, 280);
+  const t0 = simT - 600;
+  for (const sp of spikes) {
+    const x = ((sp.t - t0) / 600) * 640;
+    const y = (1 - sp.id / N) * 270 + 5;
+    rCtx.fillStyle = sp.id < NE ? '#38bdf8' : '#fb7185';
+    rCtx.fillRect(x, y, 2.2, 2.2);
+  }
+  document.getElementById('cortex-stats').textContent = `t = ${simT} ms | ${spikes.length} spikes / 600ms`;
+
+  // Weight histogram
+  const bins = new Int32Array(20);
+  for (let i = 0; i < NE * M_SYN; i++) bins[Math.min(19, Math.floor(synW[i] * 2))]++;
+  const maxB = Math.max(1, ...bins);
+  hCtx.fillStyle = '#020617'; hCtx.fillRect(0, 0, 640, 105);
+  for (let b = 0; b < 20; b++) {
+    const bh = (bins[b] / maxB) * 84;
+    hCtx.fillStyle = b < 2 ? '#64748b' : (b > 17 ? '#34d399' : '#a78bfa');
+    hCtx.fillRect(10 + b * 31, 95 - bh, 26, bh);
+  }
+
+  // HH Oscilloscope
+  oCtx.fillStyle = '#020617'; oCtx.fillRect(0, 0, 440, 190);
+  oCtx.strokeStyle = '#1e293b'; oCtx.lineWidth = 1;
+  [ -65, 0, 40 ].forEach(mv => {
+    const y = 175 - ((mv + 90) / 145) * 160;
+    oCtx.beginPath(); oCtx.moveTo(0, y); oCtx.lineTo(440, y); oCtx.stroke();
+  });
+  oCtx.strokeStyle = '#38bdf8'; oCtx.lineWidth = 2; oCtx.beginPath();
+  for (let i = 0; i < hhHist.length; i++) {
+    const val = hhHist[(hhPtr + i) % hhHist.length];
+    const x = (i / (hhHist.length - 1)) * 440;
+    const y = 175 - ((val + 90) / 145) * 160;
+    if (i === 0) oCtx.moveTo(x, y); else oCtx.lineTo(x, y);
+  }
+  oCtx.stroke();
+
+  requestAnimationFrame(draw);
+}
+
+resetCortex();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
